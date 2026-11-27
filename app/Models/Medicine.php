@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\Auditable;
+use App\Support\Qty;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -38,6 +39,8 @@ class Medicine extends Model
         'buy_price' => 'decimal:2',
         'sell_price' => 'decimal:2',
         'expired_date' => 'date',
+        // Decimal stock (racikan may use 2,5 tablet); float so 100.00 shows as 100
+        'stock' => 'float',
     ];
 
     /** Stock changes are already traced on the stock card */
@@ -74,19 +77,20 @@ class Medicine extends Model
     /**
      * Change stock and write a stock card line in one locked transaction.
      *
-     * @param int $change positive adds stock, negative removes it
+     * @param float $change positive adds stock, negative removes it (2 decimals)
      * @throws \Illuminate\Validation\ValidationException when stock would go below zero
      */
-    public static function moveStock(int $medicineId, int $change, string $type, ?Model $reference = null, ?string $notes = null): StockMovement
+    public static function moveStock(int $medicineId, float $change, string $type, ?Model $reference = null, ?string $notes = null): StockMovement
     {
         return DB::transaction(function () use ($medicineId, $change, $type, $reference, $notes) {
             $medicine = static::withTrashed()->lockForUpdate()->findOrFail($medicineId);
-            $before = (int) $medicine->stock;
-            $after = $before + $change;
+            $change = round($change, 2);
+            $before = round((float) $medicine->stock, 2);
+            $after = round($before + $change, 2);
 
             if ($after < 0) {
                 throw ValidationException::withMessages([
-                    'stock' => "Stok {$medicine->name} tidak cukup (tersedia {$before}, dibutuhkan " . abs($change) . ').',
+                    'stock' => "Stok {$medicine->name} tidak cukup (tersedia " . Qty::format($before) . ', dibutuhkan ' . Qty::format(abs($change)) . ').',
                 ]);
             }
 

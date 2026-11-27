@@ -21,7 +21,7 @@
                     <div class="card-body">
                         <table class="table table-sm mb-0">
                             <tr><th>No. Invoice</th><td><code>{{ $payment->invoice_number }}</code></td></tr>
-                            <tr><th>Pasien</th><td>{{ $payment->patient?->name }}</td></tr>
+                            <tr><th>Pasien</th><td>{{ $payment->customerName() }}</td></tr>
                             <tr><th>Tanggal</th><td>{{ $payment->created_at->format('d/m/Y H:i') }}</td></tr>
                             <tr><th>Metode</th><td>{{ strtoupper($payment->payment_method) }}</td></tr>
                             <tr><th>Total</th><td>Rp {{ number_format($payment->total, 0, ',', '.') }}</td></tr>

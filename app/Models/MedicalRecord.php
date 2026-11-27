@@ -55,24 +55,37 @@ class MedicalRecord extends Model
         return $this->belongsTo(Doctor::class)->withTrashed();
     }
 
+    /** Pharmacy corrections of this prescription, newest first */
+    public function prescriptionChanges()
+    {
+        return $this->hasMany(PrescriptionChange::class)->latest('id');
+    }
+
+    /**
+     * Non-racikan lines: {medicine_id, qty (decimal "nilai"), unit (satuan), dosage (aturan pakai), notes}.
+     * Lines saved before units existed fall back to the medicine's stock unit.
+     */
     public function getPrescriptionDetails()
     {
-        if (!$this->prescriptions)
+        $lines = array_values(array_filter($this->prescriptions ?? [], fn ($l) => ($l['type'] ?? null) !== 'racikan'));
+        if (! $lines) {
             return [];
+        }
 
         // One query for all lines; archived medicines are still shown on old records
         $medicines = Medicine::withTrashed()
-            ->whereIn('id', array_filter(array_column($this->prescriptions, 'medicine_id')))
+            ->whereIn('id', array_filter(array_column($lines, 'medicine_id')))
             ->get()
             ->keyBy('id');
 
         $details = [];
-        foreach ($this->prescriptions as $prescription) {
+        foreach ($lines as $prescription) {
             $medicine = $medicines->get($prescription['medicine_id'] ?? null);
             if ($medicine) {
                 $details[] = [
                     'medicine' => $medicine,
-                    'qty' => $prescription['qty'] ?? 0,
+                    'qty' => (float) ($prescription['qty'] ?? 0),
+                    'unit' => ($prescription['unit'] ?? '') ?: $medicine->unit,
                     'dosage' => $prescription['dosage'] ?? '',
                     'notes' => $prescription['notes'] ?? '',
                 ];
@@ -82,8 +95,9 @@ class MedicalRecord extends Model
     }
 
     /**
-     * Racikan lines: {type: racikan, name, qty (bungkus/kapsul), dosage, notes, fee, components: [{medicine_id, qty}]}.
-     * Price = sum(component qty x current sell price) + the compounding fee saved on the line.
+     * Racikan lines: {type: racikan, name, qty, unit (bungkus/kapsul), dosage, notes, fee,
+     * components: [{medicine_id, dose, dose_unit, qty, unit}]}.
+     * Component qty is what leaves stock. Price = sum(component qty x current sell price) + compounding fee.
      */
     public function getCompoundDetails(): array
     {
@@ -105,14 +119,22 @@ class MedicalRecord extends Model
             foreach ($line['components'] ?? [] as $component) {
                 $medicine = $medicines->get($component['medicine_id'] ?? null);
                 if ($medicine) {
-                    $components[] = ['medicine' => $medicine, 'qty' => (int) $component['qty']];
-                    $price += (int) $component['qty'] * (float) $medicine->sell_price;
+                    $qty = (float) ($component['qty'] ?? 0);
+                    $components[] = [
+                        'medicine' => $medicine,
+                        'qty' => $qty,
+                        'unit' => ($component['unit'] ?? '') ?: $medicine->unit,
+                        'dose' => isset($component['dose']) && $component['dose'] !== '' ? (float) $component['dose'] : null,
+                        'dose_unit' => $component['dose_unit'] ?? '',
+                    ];
+                    $price += $qty * (float) $medicine->sell_price;
                 }
             }
             $details[] = [
                 'index' => $index,
                 'name' => $line['name'] ?? 'Racikan',
-                'qty' => (int) ($line['qty'] ?? 1),
+                'qty' => (float) ($line['qty'] ?? 1),
+                'unit' => ($line['unit'] ?? '') ?: config('pharmacy.racikan_unit', 'Bungkus'),
                 'dosage' => $line['dosage'] ?? '',
                 'notes' => $line['notes'] ?? '',
                 'fee' => (float) ($line['fee'] ?? 0),
@@ -124,19 +146,22 @@ class MedicalRecord extends Model
         return $details;
     }
 
-    /** Total quantity per medicine id over single lines and racikan components */
+    /** Total quantity per medicine id over single lines and racikan components (2 decimals) */
     public static function medicineTotals(array $lines): array
     {
         $totals = [];
+        $add = function ($id, $qty) use (&$totals) {
+            if (! empty($id)) {
+                $totals[(int) $id] = round(($totals[(int) $id] ?? 0) + (float) $qty, 2);
+            }
+        };
         foreach ($lines as $line) {
             if (($line['type'] ?? null) === 'racikan') {
                 foreach ($line['components'] ?? [] as $component) {
-                    if (! empty($component['medicine_id'])) {
-                        $totals[(int) $component['medicine_id']] = ($totals[(int) $component['medicine_id']] ?? 0) + (int) $component['qty'];
-                    }
+                    $add($component['medicine_id'] ?? null, $component['qty'] ?? 0);
                 }
-            } elseif (! empty($line['medicine_id'])) {
-                $totals[(int) $line['medicine_id']] = ($totals[(int) $line['medicine_id']] ?? 0) + (int) ($line['qty'] ?? 0);
+            } else {
+                $add($line['medicine_id'] ?? null, $line['qty'] ?? 0);
             }
         }
 

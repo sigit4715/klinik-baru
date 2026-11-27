@@ -162,13 +162,13 @@ class ReportController extends Controller
     {
         return Payment::revenue()
             ->whereBetween('created_at', [$start, $end])
-            ->with(['patient', 'appointment.doctor'])
+            ->with(['patient', 'appointment.doctor', 'pharmacySale'])
             ->get();
     }
 
     private function refunds(Carbon $start, Carbon $end): Collection
     {
-        return PaymentRefund::with(['payment.patient', 'user'])
+        return PaymentRefund::with(['payment.patient', 'payment.pharmacySale', 'user'])
             ->whereBetween('created_at', [$start, $end])
             ->orderByDesc('created_at')
             ->get();

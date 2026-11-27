@@ -470,7 +470,7 @@
                                     </td>
                                     <td>
                                         <input type="number" name="items[{{ $i }}][qty]" class="input-qty item-qty"
-                                            value="{{ $item['qty'] }}" min="1" data-index="{{ $i }}" {{ $item['type'] === 'racikan' ? 'readonly' : '' }}>
+                                            value="{{ $item['qty'] }}" min="{{ $item['type'] === 'medicine' ? '0.01' : '1' }}" step="{{ $item['type'] === 'medicine' ? 'any' : '1' }}" data-index="{{ $i }}" {{ $item['type'] === 'racikan' ? 'readonly' : '' }}>
                                     </td>
                                     <td>
                                         <input type="number" class="input-price item-price"

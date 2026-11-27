@@ -7,17 +7,21 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Validator;
-use App\Models\ClinicSetting;
 use App\Models\MedicalRecord;
 use App\Models\Appointment;
 use App\Models\Patient;
 use App\Models\Doctor;
-use App\Models\Medicine;
 use App\Models\NursingAssessment;
+use App\Models\PrescriptionChange;
 use App\Models\Service;
+use App\Services\PrescriptionService;
 
 class MedicalRecordController extends Controller
 {
+    public function __construct(private PrescriptionService $prescriptionService)
+    {
+    }
+
     public function index(Request $request)
     {
         $query = Patient::whereHas('medicalRecords')
@@ -161,12 +165,12 @@ class MedicalRecordController extends Controller
                 $record->doctor_id = $doctorId;
                 $this->fillClinicalFields($record, $request);
 
-                [$prescriptions, $qtyPerMedicine] = $this->normalizePrescriptions($request);
+                [$prescriptions, $qtyPerMedicine] = $this->prescriptionService->normalize($request->only('prescriptions', 'racikan'));
                 $record->prescriptions = $prescriptions;
                 $record->services_used = $this->normalizeServices($request);
                 $record->save();
 
-                $this->applyStockChanges([], $qtyPerMedicine, $record, "Resep {$appointment->queue_number} - {$appointment->patient?->name}");
+                $this->prescriptionService->applyStockChanges([], $qtyPerMedicine, $record, "Resep {$appointment->queue_number} - {$appointment->patient?->name}");
 
                 $appointment->doctor_id = $appointment->doctor_id ?: $doctorId;
                 $appointment->status = 'completed';
@@ -224,11 +228,11 @@ class MedicalRecordController extends Controller
                 if (! $this->itemsLocked($appointment)) {
                     $oldQty = MedicalRecord::medicineTotals($record->prescriptions ?? []);
 
-                    [$prescriptions, $newQty] = $this->normalizePrescriptions($request);
+                    [$prescriptions, $newQty] = $this->prescriptionService->normalize($request->only('prescriptions', 'racikan'));
                     $services = $this->normalizeServices($request);
                     $record->prescriptions = $prescriptions;
                     $record->services_used = $services;
-                    $this->applyStockChanges($oldQty, $newQty, $record, "Koreksi resep {$appointment->queue_number} - {$appointment->patient?->name}");
+                    $this->prescriptionService->applyStockChanges($oldQty, $newQty, $record, "Koreksi resep {$appointment->queue_number} - {$appointment->patient?->name}");
                 }
 
                 $record->edited_by = $request->user()->id;
@@ -248,23 +252,10 @@ class MedicalRecordController extends Controller
     /** Medicines, services, doctors and history used by the create/edit form */
     private function formData(?Appointment $appointment, ?MedicalRecord $record = null): array
     {
-        $usedMedicineIds = array_keys(MedicalRecord::medicineTotals($record?->prescriptions ?? []));
         $usedServiceIds = collect($record?->services_used ?? [])->pluck('service_id')->filter()->all();
 
         // Prescribable now, plus anything already on this record so it still shows when editing
-        $medicines = Medicine::withTrashed()
-            ->where(function ($q) use ($usedMedicineIds) {
-                $q->where(function ($q) {
-                    $q->whereNull('deleted_at')
-                        ->where('status', 'active')
-                        ->where('stock', '>', 0)
-                        ->where(function ($q) {
-                            $q->whereNull('expired_date')->orWhereDate('expired_date', '>=', today());
-                        });
-                })->orWhereIn('id', $usedMedicineIds);
-            })
-            ->orderBy('name')
-            ->get();
+        $medicines = PrescriptionService::prescribableMedicines($record?->prescriptions ?? []);
 
         $services = Service::withTrashed()
             ->where(function ($q) use ($usedServiceIds) {
@@ -302,25 +293,10 @@ class MedicalRecordController extends Controller
             'diagnosis' => 'required|string',
             'treatment' => 'nullable|string',
             'notes' => 'nullable|string',
-            'prescriptions' => 'nullable|array',
-            // Availability (archived, inactive, expired, stock) is checked for added quantities in applyStockChanges
-            'prescriptions.*.medicine_id' => ['nullable', 'integer', Rule::exists('medicines', 'id')],
-            'prescriptions.*.qty' => 'nullable|integer|min:1|max:10000',
-            'prescriptions.*.dosage' => 'nullable|string|max:255',
-            'prescriptions.*.notes' => 'nullable|string|max:255',
-            'racikan' => 'nullable|array|max:20',
-            'racikan.*.name' => 'nullable|string|max:100',
-            'racikan.*.qty' => 'nullable|integer|min:1|max:1000',
-            'racikan.*.dosage' => 'nullable|string|max:255',
-            'racikan.*.notes' => 'nullable|string|max:255',
-            'racikan.*.fee' => 'nullable|numeric|min:0|max:100000000',
-            'racikan.*.components' => 'nullable|array|max:20',
-            'racikan.*.components.*.medicine_id' => ['nullable', 'integer', Rule::exists('medicines', 'id')],
-            'racikan.*.components.*.qty' => 'nullable|integer|min:1|max:10000',
             'services_used' => 'nullable|array',
             'services_used.*.service_id' => ['nullable', 'integer', Rule::exists('services', 'id')],
             'services_used.*.qty' => 'nullable|integer|min:1|max:1000',
-        ], NursingAssessment::vitalRules());
+        ], PrescriptionService::rules(), NursingAssessment::vitalRules());
 
         if ($creating) {
             $rules['appointment_id'] = 'required|exists:appointments,id';
@@ -343,50 +319,6 @@ class MedicalRecordController extends Controller
         }
     }
 
-    /** @return array{0: array, 1: array<int,int>} [prescription lines, total qty per medicine id] */
-    private function normalizePrescriptions(Request $request): array
-    {
-        $prescriptions = [];
-        $qtyPerMedicine = [];
-        foreach ($request->input('prescriptions', []) as $prescription) {
-            if (empty($prescription['medicine_id'])) {
-                continue;
-            }
-            $line = [
-                'medicine_id' => (int) $prescription['medicine_id'],
-                'qty' => max(1, (int) ($prescription['qty'] ?? 1)),
-                'dosage' => (string) ($prescription['dosage'] ?? ''),
-                'notes' => (string) ($prescription['notes'] ?? ''),
-            ];
-            $prescriptions[] = $line;
-        }
-
-        $defaultFee = (float) (ClinicSetting::get('compounding_fee', 0) ?: 0);
-        foreach ($request->input('racikan', []) as $racikan) {
-            $components = [];
-            foreach ($racikan['components'] ?? [] as $component) {
-                if (! empty($component['medicine_id']) && (int) ($component['qty'] ?? 0) > 0) {
-                    $components[] = ['medicine_id' => (int) $component['medicine_id'], 'qty' => (int) $component['qty']];
-                }
-            }
-            if (! $components) {
-                continue;
-            }
-            $prescriptions[] = [
-                'type' => 'racikan',
-                'name' => trim((string) ($racikan['name'] ?? '')) ?: 'Racikan',
-                'qty' => max(1, (int) ($racikan['qty'] ?? 1)),
-                'dosage' => (string) ($racikan['dosage'] ?? ''),
-                'notes' => (string) ($racikan['notes'] ?? ''),
-                // The fee in force when prescribed is kept on the line; later tariff changes do not touch it
-                'fee' => isset($racikan['fee']) && $racikan['fee'] !== '' ? round((float) $racikan['fee'], 2) : $defaultFee,
-                'components' => $components,
-            ];
-        }
-
-        return [$prescriptions, MedicalRecord::medicineTotals($prescriptions)];
-    }
-
     private function normalizeServices(Request $request): array
     {
         $servicesUsed = [];
@@ -400,49 +332,6 @@ class MedicalRecordController extends Controller
         }
 
         return $servicesUsed;
-    }
-
-    /**
-     * Move stock by the difference between the old and new quantities per medicine.
-     * Added quantities must be prescribable (not archived, active, not expired, in stock);
-     * reduced quantities go back to stock as "return".
-     */
-    private function applyStockChanges(array $oldQty, array $newQty, MedicalRecord $record, string $note): void
-    {
-        $ids = array_unique(array_merge(array_keys($oldQty), array_keys($newQty)));
-        if (! $ids) {
-            return;
-        }
-
-        $medicines = Medicine::withTrashed()->whereIn('id', $ids)->lockForUpdate()->get()->keyBy('id');
-
-        foreach ($ids as $medicineId) {
-            $delta = ($newQty[$medicineId] ?? 0) - ($oldQty[$medicineId] ?? 0);
-            $medicine = $medicines[$medicineId] ?? null;
-            if ($delta <= 0 || ! $medicine) {
-                continue;
-            }
-            if ($medicine->trashed() || $medicine->status !== 'active') {
-                throw ValidationException::withMessages(['prescriptions' => "Obat {$medicine->name} tidak aktif."]);
-            }
-            if ($medicine->expired_date && $medicine->expired_date->lt(today())) {
-                throw ValidationException::withMessages(['prescriptions' => "Obat {$medicine->name} sudah kedaluwarsa."]);
-            }
-            if ($medicine->stock < $delta) {
-                throw ValidationException::withMessages([
-                    'prescriptions' => "Stok {$medicine->name} tidak cukup (tersedia {$medicine->stock}, dibutuhkan {$delta}).",
-                ]);
-            }
-        }
-
-        foreach ($ids as $medicineId) {
-            $delta = ($newQty[$medicineId] ?? 0) - ($oldQty[$medicineId] ?? 0);
-            if ($delta > 0) {
-                Medicine::moveStock($medicineId, -$delta, 'out', $record, $note);
-            } elseif ($delta < 0) {
-                Medicine::moveStock($medicineId, -$delta, 'return', $record, $note);
-            }
-        }
     }
 
     /** Medicines/services are locked once the visit has an active (pending or paid) payment */
@@ -464,7 +353,14 @@ class MedicalRecordController extends Controller
 
     public function show($language, $id)
     {
-        $record = MedicalRecord::with(['patient', 'doctor', 'appointment.supportOrders.service', 'appointment.supportOrders.files', 'appointment.nursingAssessment'])->findOrFail($id);
+        $record = MedicalRecord::with(['patient', 'doctor', 'appointment.supportOrders.service', 'appointment.supportOrders.files', 'appointment.nursingAssessment', 'prescriptionChanges.user'])->findOrFail($id);
+
+        // The examining doctor has now seen the pharmacy's corrections
+        $user = auth()->user();
+        if ($user->doctor_id && (int) $user->doctor_id === (int) $record->doctor_id) {
+            PrescriptionChange::where('medical_record_id', $record->id)->unread()->update(['read_at' => now()]);
+        }
+
         $title = "Detail Rekam Medis";
         $description = "Informasi lengkap rekam medis";
 

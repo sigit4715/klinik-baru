@@ -160,32 +160,10 @@
 
                         <p><strong>Tindakan:</strong><br>{{ $record->treatment ?? '-' }}</p>
 
-                        @include('pages.clinic.medical-records._racikan_list')
-                        @if(count($prescriptionDetails) > 0)
-                            <hr>
-                            <h6>Resep Obat</h6>
-                            <table class="table table-sm">
-                                <thead>
-                                    <tr>
-                                        <th>Obat</th>
-                                        <th>Qty</th>
-                                        <th>Dosis</th>
-                                        <th>Keterangan</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach($prescriptionDetails as $p)
-                                        <tr>
-                                            <td>{{ $p['medicine']->name }}</td>
-                                            <td>{{ $p['qty'] }}</td>
-                                            <td>{{ $p['dosage'] }}</td>
-                                            <td>{{ $p['notes'] }}</td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        @endif
-
+                        <hr>
+                        <h6>Resep Obat</h6>
+                        @include('pages.clinic.medical-records._prescription_view', ['record' => $record, 'emptyText' => 'Tidak ada resep.'])
+                        @include('pages.clinic.medical-records._prescription_changes', ['changes' => $record->prescriptionChanges])
                         @if(count($serviceDetails) > 0)
                             <hr>
                             <h6>Layanan</h6>

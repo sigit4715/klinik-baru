@@ -38,7 +38,7 @@
                                 <tr>
                                     <td><code>{{ $payment->invoice_number }}</code></td>
                                     <td>{{ $payment->created_at->format('d/m/Y H:i') }}</td>
-                                    <td>{{ $payment->patient->name }}</td>
+                                    <td>{{ $payment->customerName() }}@if($payment->pharmacy_sale_id)<br><small class="badge bg-info">{{ $payment->sourceLabel() }}</small>@endif</td>
                                     <td><strong>Rp {{ number_format($payment->total, 0, ',', '.') }}</strong></td>
                                     <td>{{ strtoupper($payment->payment_method) }}</td>
                                     <td>

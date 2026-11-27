@@ -358,37 +358,10 @@
                             @endif
 
                             <!-- Prescriptions -->
-                            @include('pages.clinic.medical-records._racikan_list', ['record' => $mr])
-                            @if($mr->prescriptions && count($mr->prescriptions) > 0)
-                                <div class="mb-3">
-                                    <small class="text-muted text-uppercase d-block mb-2"><i class="uil uil-capsule me-1"></i>Resep
-                                        Obat</small>
-                                    <div class="table-responsive">
-                                        <table class="table table-sm table-bordered mb-0">
-                                            <thead class="bg-light">
-                                                <tr>
-                                                    <th>Obat</th>
-                                                    <th>Jumlah</th>
-                                                    <th>Dosis</th>
-                                                    <th>Keterangan</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @php $prescriptionDetails = $mr->getPrescriptionDetails(); @endphp
-                                                @foreach($prescriptionDetails as $prescription)
-                                                    <tr>
-                                                        <td>{{ $prescription['medicine']->name ?? 'Unknown' }}</td>
-                                                        <td>{{ $prescription['qty'] }}</td>
-                                                        <td>{{ $prescription['dosage'] ?? '-' }}</td>
-                                                        <td>{{ $prescription['notes'] ?? '-' }}</td>
-                                                    </tr>
-                                                @endforeach
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
+                            @if($mr->prescriptions)
+                                <small class="text-muted text-uppercase d-block mb-2"><i class="uil uil-capsule me-1"></i>Resep Obat</small>
+                                @include('pages.clinic.medical-records._prescription_view', ['record' => $mr])
                             @endif
-
                             <!-- Services Used -->
                             @if($mr->services_used && count($mr->services_used) > 0)
                                 <div class="mb-3">

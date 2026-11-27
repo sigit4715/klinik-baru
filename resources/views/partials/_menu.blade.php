@@ -209,7 +209,7 @@
             </li>
         @endcan
 
-        @canany(['services.view', 'medicines.view', 'medicines.manage', 'polis.manage', 'pharmacy.dashboard', 'suppliers.manage', 'purchases.manage', 'purchases.return'])
+        @canany(['services.view', 'medicines.view', 'medicines.manage', 'polis.manage', 'pharmacy.dashboard', 'pharmacy.sales', 'suppliers.manage', 'purchases.manage', 'purchases.return'])
             <li class="menu-title mt-30">
                 <span>Master Data & Apotek</span>
             </li>
@@ -257,6 +257,12 @@
         @can('pharmacy.dashboard')
             <li><a href="{{ route('clinic.pharmacy.dashboard', $locale) }}" class="{{ $is('pharmacy') ? 'active' : '' }}">
                 <span class="nav-icon uil uil-chart-pie"></span><span class="menu-text">Dashboard Farmasi</span></a></li>
+        @endcan
+        @can('pharmacy.sales')
+            <li><a href="{{ route('clinic.pharmacy.sales.create', [$locale, 'external']) }}" class="{{ $is('pharmacy/sales/create/external') ? 'active' : '' }}">
+                <span class="nav-icon uil uil-file-medical-alt"></span><span class="menu-text">Resep Luar</span></a></li>
+            <li><a href="{{ route('clinic.pharmacy.sales.create', [$locale, 'generic']) }}" class="{{ $is('pharmacy/sales/create/generic') ? 'active' : '' }}">
+                <span class="nav-icon uil uil-shopping-cart"></span><span class="menu-text">Penjualan Obat Generik</span></a></li>
         @endcan
         @can('purchases.manage')
             <li><a href="{{ route('clinic.purchases.index', $locale) }}" class="{{ $is('purchases*') ? 'active' : '' }}">

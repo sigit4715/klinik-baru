@@ -2,6 +2,7 @@
 @section('description', $description)
 @extends('layout.app')
 @section('content')
+    @include('pages.clinic.pharmacy._assets')
     <div class="container-fluid">
         <div class="row">
             <div class="col-lg-8">
@@ -33,7 +34,7 @@
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="form-label">Satuan <span class="text-danger">*</span></label>
-                                    <select name="unit" class="form-select" required>
+                                    <select name="unit" class="form-select select2-unit" data-placeholder="Pilih satuan..." required>
                                         @foreach($units as $unit)
                                             <option value="{{ $unit }}" {{ old('unit', $medicine->unit) == $unit ? 'selected' : '' }}>{{ $unit }}</option>
                                         @endforeach

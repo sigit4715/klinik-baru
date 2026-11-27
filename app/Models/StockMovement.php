@@ -8,10 +8,17 @@ class StockMovement extends Model
 {
     protected $guarded = ['id'];
 
+    protected $casts = [
+        'quantity' => 'float',
+        'stock_before' => 'float',
+        'stock_after' => 'float',
+    ];
+
     public const TYPES = [
         'initial' => 'Stok awal',
         'in' => 'Stok masuk',
         'out' => 'Keluar (resep)',
+        'sale' => 'Keluar (resep luar / penjualan farmasi)',
         'return' => 'Retur / pengembalian',
         'adjustment' => 'Penyesuaian (stok opname)',
         'disposal' => 'Dibuang (rusak/kedaluwarsa)',

@@ -241,7 +241,7 @@
                 </div>
                 <div class="info-item">
                     <label>Pasien</label>
-                    <div class="value">{{ $payment->patient->name }}</div>
+                    <div class="value">{{ $payment->customerName() }}</div>
                 </div>
                 <div class="info-item">
                     <label>Tanggal</label>
@@ -249,7 +249,7 @@
                 </div>
                 <div class="info-item">
                     <label>No. RM</label>
-                    <div class="value">{{ $payment->patient->no_rm }}</div>
+                    <div class="value">{{ $payment->patient?->no_rm ?? $payment->sourceLabel() }}</div>
                 </div>
                 <div class="info-item">
                     <label>Metode Pembayaran</label>

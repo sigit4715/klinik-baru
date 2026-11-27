@@ -114,7 +114,7 @@
                                         <td>{{ $index + 1 }}</td>
                                         <td>{{ $payment->created_at->format('H:i') }}</td>
                                         <td><code>{{ $payment->invoice_number }}</code></td>
-                                        <td>{{ $payment->patient->name }}</td>
+                                        <td>{{ $payment->customerName() }}@if($payment->pharmacy_sale_id) <small class="text-muted">({{ $payment->sourceLabel() }})</small>@endif</td>
                                         <td><span class="badge bg-secondary">{{ strtoupper($payment->payment_method) }}</span></td>
                                         <td class="text-end">
                                             Rp {{ number_format($payment->total, 0, ',', '.') }}

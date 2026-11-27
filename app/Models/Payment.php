@@ -25,6 +25,7 @@ class Payment extends Model
         'status',
         'items',
     ];
+    // pharmacy_sale_id and cashier_id are set explicitly
 
     protected $casts = [
         'subtotal' => 'decimal:2',
@@ -59,6 +60,26 @@ class Payment extends Model
     public function patient()
     {
         return $this->belongsTo(Patient::class)->withTrashed();
+    }
+
+    /** Resep luar / penjualan obat generik paid at the pharmacy (no visit, no registered patient) */
+    public function pharmacySale()
+    {
+        return $this->belongsTo(PharmacySale::class);
+    }
+
+    /** Patient of the visit, or the buyer of a pharmacy sale */
+    public function customerName(): string
+    {
+        return $this->patient?->name
+            ?? $this->pharmacySale?->buyer_name
+            ?? ($this->pharmacy_sale_id ? 'Pembeli umum' : '-');
+    }
+
+    /** "Kunjungan", "Resep Luar" or "Penjualan Obat Generik" */
+    public function sourceLabel(): string
+    {
+        return $this->pharmacy_sale_id ? ($this->pharmacySale?->typeLabel() ?? 'Farmasi') : 'Kunjungan';
     }
 
     /** Cashier who received the payment (null for payments made before this was recorded) */

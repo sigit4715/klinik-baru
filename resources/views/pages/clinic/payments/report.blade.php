@@ -77,7 +77,7 @@
                                 <tr>
                                     <td><code>{{ $payment->invoice_number }}</code></td>
                                     <td>{{ $payment->created_at->format('d/m/Y') }}</td>
-                                    <td>{{ $payment->patient->name }}</td>
+                                    <td>{{ $payment->customerName() }}</td>
                                     <td>{{ strtoupper($payment->payment_method) }}</td>
                                     <td>
                                         Rp {{ number_format($payment->total, 0, ',', '.') }}

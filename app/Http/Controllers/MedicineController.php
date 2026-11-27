@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Qty;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -59,7 +60,7 @@ class MedicineController extends Controller
         $description = "Form tambah obat baru";
         $code = Medicine::generateCode();
         $categories = ['Tablet', 'Kapsul', 'Sirup', 'Injeksi', 'Salep', 'Tetes', 'Suppositoria', 'Lainnya'];
-        $units = ['Pcs', 'Box', 'Botol', 'Tube', 'Strip', 'Ampul', 'Vial'];
+        $units = Qty::units();
         return view('pages.clinic.medicines.create', compact('title', 'description', 'code', 'categories', 'units'));
     }
 
@@ -68,8 +69,8 @@ class MedicineController extends Controller
         $validators = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'category' => 'required|string',
-            'unit' => 'required|string',
-            'stock' => 'required|integer|min:0',
+            'unit' => 'required|string|max:30',
+            'stock' => 'required|numeric|min:0|max:1000000',
             'buy_price' => 'required|numeric|min:0',
             'sell_price' => 'required|numeric|min:0',
             'min_stock' => 'nullable|integer|min:0',
@@ -107,8 +108,8 @@ class MedicineController extends Controller
             $medicine->save();
 
             // Opening stock goes through the stock card
-            if ((int) $request->stock > 0) {
-                Medicine::moveStock($medicine->id, (int) $request->stock, 'initial', null, 'Stok awal');
+            if ((float) $request->stock > 0) {
+                Medicine::moveStock($medicine->id, (float) $request->stock, 'initial', null, 'Stok awal');
             }
         });
 
@@ -122,7 +123,7 @@ class MedicineController extends Controller
         $title = "Edit Obat";
         $description = "Ubah data obat";
         $categories = ['Tablet', 'Kapsul', 'Sirup', 'Injeksi', 'Salep', 'Tetes', 'Suppositoria', 'Lainnya'];
-        $units = ['Pcs', 'Box', 'Botol', 'Tube', 'Strip', 'Ampul', 'Vial'];
+        $units = Qty::units($medicine->unit);
 
         return view('pages.clinic.medicines.edit', compact('title', 'description', 'medicine', 'categories', 'units'));
     }
@@ -132,7 +133,7 @@ class MedicineController extends Controller
         $validators = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'category' => 'required|string',
-            'unit' => 'required|string',
+            'unit' => 'required|string|max:30',
             'buy_price' => 'required|numeric|min:0',
             'sell_price' => 'required|numeric|min:0',
             'min_stock' => 'nullable|integer|min:0',
@@ -198,11 +199,11 @@ class MedicineController extends Controller
      */
     public function updateStock(Request $request, $language, $id)
     {
-        $request->validate(['stock' => 'required|integer|min:0|max:1000000']);
+        $request->validate(['stock' => 'required|numeric|min:0|max:1000000']);
 
         $medicine = Medicine::findOrFail($id);
-        $change = (int) $request->stock - (int) $medicine->stock;
-        if ($change !== 0) {
+        $change = round((float) $request->stock - (float) $medicine->stock, 2);
+        if (abs($change) >= 0.01) {
             Medicine::moveStock($medicine->id, $change, 'adjustment', null, 'Penyesuaian stok');
         }
 
@@ -246,7 +247,7 @@ class MedicineController extends Controller
         $validated = $request->validate([
             'type' => 'required|in:' . implode(',', StockMovement::MANUAL_TYPES),
             // For "adjustment" this is the counted physical stock; otherwise the quantity
-            'quantity' => 'required|integer|min:0|max:1000000',
+            'quantity' => 'required|numeric|min:0|max:1000000',
             'notes' => 'required|string|max:250',
             'expired_date' => 'nullable|date',
             'buy_price' => 'nullable|numeric|min:0',
@@ -257,12 +258,12 @@ class MedicineController extends Controller
         $medicine = Medicine::findOrFail($id);
 
         $change = match ($validated['type']) {
-            'in', 'return' => (int) $validated['quantity'],
-            'disposal' => -(int) $validated['quantity'],
-            'adjustment' => (int) $validated['quantity'] - (int) $medicine->stock,
+            'in', 'return' => round((float) $validated['quantity'], 2),
+            'disposal' => -round((float) $validated['quantity'], 2),
+            'adjustment' => round((float) $validated['quantity'] - (float) $medicine->stock, 2),
         };
 
-        if ($change === 0) {
+        if (abs($change) < 0.01) {
             return back()->withInput()->withErrors(['quantity' => $validated['type'] === 'adjustment'
                 ? 'Stok fisik sama dengan stok sistem, tidak ada yang perlu disesuaikan.'
                 : 'Jumlah harus lebih dari 0.']);

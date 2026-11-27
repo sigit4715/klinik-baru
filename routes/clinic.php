@@ -30,6 +30,8 @@ use App\Http\Controllers\SupportOrderController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\PharmacyDashboardController;
+use App\Http\Controllers\PharmacyPrescriptionController;
+use App\Http\Controllers\PharmacySaleController;
 use App\Http\Controllers\SalaryProfileController;
 use App\Http\Controllers\ServiceFeeController;
 
@@ -150,6 +152,19 @@ Route::group(['middleware' => 'auth'], function () {
                 Route::get('{id}', [PurchaseController::class, 'showReturn'])->name('show')->whereNumber('id');
             });
             Route::get('pharmacy', [PharmacyDashboardController::class, 'index'])->name('pharmacy.dashboard')->middleware('permission:pharmacy.dashboard');
+            // Farmasi: correct clinic prescriptions (doctor is notified), resep luar & penjualan obat generik
+            Route::group(['prefix' => 'pharmacy', 'as' => 'pharmacy.'], function () {
+                Route::get('prescriptions/{id}/edit', [PharmacyPrescriptionController::class, 'edit'])->name('prescriptions.edit')
+                    ->middleware('permission:pharmacy.prescriptions')->whereNumber('id');
+                Route::put('prescriptions/{id}', [PharmacyPrescriptionController::class, 'update'])->name('prescriptions.update')
+                    ->middleware('permission:pharmacy.prescriptions')->whereNumber('id');
+                Route::group(['prefix' => 'sales', 'as' => 'sales.', 'middleware' => 'permission:pharmacy.sales'], function () {
+                    Route::get('create/{type}', [PharmacySaleController::class, 'create'])->name('create')->whereIn('type', ['external', 'generic']);
+                    Route::post('store/{type}', [PharmacySaleController::class, 'store'])->name('store')->whereIn('type', ['external', 'generic']);
+                    Route::get('{id}', [PharmacySaleController::class, 'show'])->name('show')->whereNumber('id');
+                    Route::get('{id}/print', [PharmacySaleController::class, 'print'])->name('print')->whereNumber('id');
+                });
+            });
 
             // Appointments
             Route::group(['prefix' => 'appointments', 'as' => 'appointments.'], function () {

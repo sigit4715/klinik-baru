@@ -93,32 +93,47 @@
         <div class="info-row"><span class="info-label">Tindakan:</span> {{ $record->treatment ?? '-' }}</div>
     </div>
 
-    <div class="section">@include('pages.clinic.medical-records._racikan_list')</div>
+    @php $fmt = fn ($v, $d = 2) => \App\Support\Qty::format($v, $d); $compounds = $record->getCompoundDetails(); @endphp
     @if(count($prescriptionDetails) > 0)
         <div class="section">
-            <h3>Resep Obat</h3>
+            <h3>Obat Non Racikan</h3>
             <table>
                 <thead>
-                    <tr>
-                        <th>No</th>
-                        <th>Nama Obat</th>
-                        <th>Qty</th>
-                        <th>Dosis</th>
-                        <th>Keterangan</th>
-                    </tr>
+                    <tr><th>No</th><th>Nama Obat</th><th>Qty</th><th>Aturan Pakai</th><th>Keterangan</th></tr>
                 </thead>
                 <tbody>
                     @foreach($prescriptionDetails as $i => $p)
                         <tr>
                             <td>{{ $i + 1 }}</td>
                             <td>{{ $p['medicine']->name }}</td>
-                            <td>{{ $p['qty'] }}</td>
+                            <td>{{ $fmt($p['qty']) }} {{ $p['unit'] }}</td>
                             <td>{{ $p['dosage'] }}</td>
                             <td>{{ $p['notes'] }}</td>
                         </tr>
                     @endforeach
                 </tbody>
             </table>
+        </div>
+    @endif
+    @if($compounds)
+        <div class="section">
+            <h3>Obat Racikan</h3>
+            @foreach($compounds as $n => $racik)
+                <p><strong>Racikan {{ $n + 1 }}: {{ $racik['name'] }} ({{ $fmt($racik['qty']) }} {{ $racik['unit'] }}){{ $racik['dosage'] ? ' - ' . $racik['dosage'] : '' }}</strong></p>
+                <table>
+                    <thead><tr><th>Nama bahan/obat asal</th><th>Dosis/{{ strtolower($racik['unit']) }}</th><th>Qty</th></tr></thead>
+                    <tbody>
+                        @foreach($racik['components'] as $component)
+                            <tr>
+                                <td>{{ $component['medicine']->name }}</td>
+                                <td>{{ $component['dose'] !== null ? $fmt($component['dose'], 4) . ' ' . $component['dose_unit'] : '-' }}</td>
+                                <td>{{ $fmt($component['qty']) }} {{ $component['unit'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+                @if($racik['notes'])<p>{{ $racik['notes'] }}</p>@endif
+            @endforeach
         </div>
     @endif
 

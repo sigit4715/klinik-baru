@@ -12,6 +12,7 @@ use App\Models\Appointment;
 use App\Models\Patient;
 use App\Models\MedicalRecord;
 use App\Models\Medicine;
+use App\Support\Qty;
 use App\Models\Service;
 use App\Models\ClinicSetting;
 
@@ -20,7 +21,7 @@ class PaymentController extends Controller
     public function index()
     {
         $per_page = session('pagination_per_page') ?? 20;
-        $payments = Payment::with(['patient', 'appointment'])
+        $payments = Payment::with(['patient', 'appointment', 'pharmacySale'])
             ->orderBy('id', 'DESC')
             ->paginate($per_page);
         $title = "Daftar Pembayaran";
@@ -53,8 +54,9 @@ class PaymentController extends Controller
                         'id' => $prescription['medicine']->id,
                         'name' => $prescription['medicine']->name,
                         'qty' => $prescription['qty'],
+                        'unit' => $prescription['unit'],
                         'price' => $prescription['medicine']->sell_price,
-                        'subtotal' => $prescription['qty'] * $prescription['medicine']->sell_price,
+                        'subtotal' => round($prescription['qty'] * $prescription['medicine']->sell_price, 2),
                     ];
                 }
 
@@ -62,7 +64,7 @@ class PaymentController extends Controller
                     $items[] = [
                         'type' => 'racikan',
                         'id' => $racik['index'],
-                        'name' => 'Racikan: ' . $racik['name'] . ' (' . $racik['qty'] . ')',
+                        'name' => 'Racikan: ' . $racik['name'] . ' (' . Qty::format($racik['qty']) . ' ' . $racik['unit'] . ')',
                         'qty' => 1,
                         'price' => $racik['price'],
                         'subtotal' => $racik['price'],
@@ -124,7 +126,7 @@ class PaymentController extends Controller
             'items' => 'required|array|min:1',
             'items.*.type' => 'required|in:medicine,service,racikan',
             'items.*.id' => 'required|integer',
-            'items.*.qty' => 'required|integer|min:1|max:10000',
+            'items.*.qty' => 'required|numeric|min:0.01|max:10000',
             'discount' => 'nullable|numeric|min:0',
             'cash_received' => 'nullable|numeric|min:0',
         ], [
@@ -167,7 +169,7 @@ class PaymentController extends Controller
                         $items[] = [
                             'type' => 'racikan',
                             'id' => $racik['index'],
-                            'name' => 'Racikan: ' . $racik['name'] . ' (' . $racik['qty'] . ')',
+                            'name' => 'Racikan: ' . $racik['name'] . ' (' . Qty::format($racik['qty']) . ' ' . $racik['unit'] . ')',
                             'qty' => 1,
                             'price' => $racik['price'],
                             'subtotal' => $racik['price'],
@@ -185,7 +187,8 @@ class PaymentController extends Controller
                         throw ValidationException::withMessages(['items' => 'Item pembayaran tidak ditemukan.']);
                     }
 
-                    $qty = (int) $item['qty'];
+                    // Medicines may be decimal (0,5 botol); services are whole numbers
+                    $qty = $item['type'] === 'medicine' ? round((float) $item['qty'], 2) : max(1, (int) $item['qty']);
                     $price = (float) ($item['type'] === 'medicine' ? $model->sell_price : $model->price);
                     $lineTotal = round($qty * $price, 2);
                     $subtotal += $lineTotal;
@@ -245,7 +248,7 @@ class PaymentController extends Controller
 
     public function show($language, $id)
     {
-        $payment = Payment::with(['patient', 'appointment', 'refunds.user'])->findOrFail($id);
+        $payment = Payment::with(['patient', 'appointment', 'pharmacySale', 'refunds.user'])->findOrFail($id);
         $title = "Detail Pembayaran";
         $description = "Informasi pembayaran";
 
@@ -260,7 +263,7 @@ class PaymentController extends Controller
 
     private function printDocument(Request $request, $id, ?string $defaultPaper = null)
     {
-        $payment = Payment::with(['patient', 'cashier', 'appointment.patient', 'appointment.doctor', 'refunds'])->findOrFail($id);
+        $payment = Payment::with(['patient', 'cashier', 'appointment.patient', 'appointment.doctor', 'pharmacySale', 'refunds'])->findOrFail($id);
         $clinicSettings = ClinicSetting::getAllSettings();
 
         $paper = $request->query('paper');
@@ -330,13 +333,13 @@ class PaymentController extends Controller
         // Include the whole last day (today() alone is 00:00 and would drop it)
         $endDate = $request->end_date ? \Carbon\Carbon::parse($request->end_date)->endOfDay() : today()->endOfDay();
 
-        $payments = Payment::with(['patient'])
+        $payments = Payment::with(['patient', 'pharmacySale'])
             ->whereBetween('created_at', [$startDate, $endDate])
             ->revenue()
             ->get();
 
         // Refunds count on the day the money went back
-        $refunds = PaymentRefund::with(['payment.patient', 'user'])
+        $refunds = PaymentRefund::with(['payment.patient', 'payment.pharmacySale', 'user'])
             ->whereBetween('created_at', [$startDate, $endDate])
             ->orderByDesc('created_at')
             ->get();
@@ -362,7 +365,7 @@ class PaymentController extends Controller
 
     public function refundForm($language, $id)
     {
-        $payment = Payment::with(['patient', 'refunds.user'])->findOrFail($id);
+        $payment = Payment::with(['patient', 'pharmacySale', 'refunds.user'])->findOrFail($id);
 
         if ($payment->refundableAmount() <= 0) {
             return redirect()->route('clinic.payments.show', [app()->getLocale(), $payment->id])
@@ -436,13 +439,13 @@ class PaymentController extends Controller
 
                 if ($restock) {
                     foreach ($payment->items as $item) {
-                        if (($item['type'] ?? null) === 'medicine' && (int) ($item['qty'] ?? 0) > 0) {
-                            Medicine::moveStock((int) $item['id'], (int) $item['qty'], 'return', $refund,
+                        if (($item['type'] ?? null) === 'medicine' && (float) ($item['qty'] ?? 0) > 0) {
+                            Medicine::moveStock((int) $item['id'], (float) $item['qty'], 'return', $refund,
                                 "Retur dari refund {$payment->invoice_number}");
                         }
                         if (($item['type'] ?? null) === 'racikan') {
                             foreach ($item['components'] ?? [] as $component) {
-                                Medicine::moveStock((int) $component['medicine_id'], (int) $component['qty'], 'return', $refund,
+                                Medicine::moveStock((int) $component['medicine_id'], (float) $component['qty'], 'return', $refund,
                                     "Retur racikan dari refund {$payment->invoice_number}");
                             }
                         }

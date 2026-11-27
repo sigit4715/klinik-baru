@@ -205,12 +205,8 @@ class MedicalLetterController extends Controller
         if ($record->treatment) {
             $lines[] = $record->treatment;
         }
-        foreach ($record->getPrescriptionDetails() as $item) {
-            $lines[] = '- ' . $item['medicine']->name . ' ' . $item['qty'] . ($item['dosage'] ? ' (' . $item['dosage'] . ')' : '');
-        }
-        foreach ($record->getCompoundDetails() as $racik) {
-            $lines[] = '- Racikan ' . $racik['name'] . ' ' . $racik['qty'] . ($racik['dosage'] ? ' (' . $racik['dosage'] . ')' : '') . ': '
-                . collect($racik['components'])->map(fn ($x) => $x['medicine']->name . ' ' . $x['qty'])->implode(', ');
+        foreach (\App\Services\PrescriptionService::describe($record->prescriptions ?? []) as $line) {
+            $lines[] = '- ' . $line;
         }
         foreach ($record->getServiceDetails() as $item) {
             $lines[] = '- ' . $item['service']->name;

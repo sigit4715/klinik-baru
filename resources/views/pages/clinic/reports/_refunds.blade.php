@@ -22,7 +22,7 @@
                             <tr>
                                 <td>{{ $refund->created_at->format('d/m/Y H:i') }}</td>
                                 <td><code>{{ $refund->payment?->invoice_number }}</code></td>
-                                <td>{{ $refund->payment?->patient?->name }}</td>
+                                <td>{{ $refund->payment?->customerName() }}</td>
                                 <td>{{ strtoupper($refund->refund_method) }}</td>
                                 <td>{{ \Illuminate\Support\Str::limit($refund->reason, 60) }}</td>
                                 <td class="text-end text-danger">- Rp {{ number_format($refund->amount, 0, ',', '.') }}</td>

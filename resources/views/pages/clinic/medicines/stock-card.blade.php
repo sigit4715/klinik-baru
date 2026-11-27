@@ -80,7 +80,7 @@
                                     </div>
                                     <div class="mb-3">
                                         <label class="form-label" id="quantityLabel">Jumlah</label>
-                                        <input type="number" name="quantity" class="form-control" min="0" required value="{{ old('quantity') }}">
+                                        <input type="number" name="quantity" class="form-control" min="0" step="0.01" required value="{{ old('quantity') }}">
                                         <small class="text-muted" id="quantityHelp"></small>
                                     </div>
                                     <div class="mb-3 only-in">
@@ -151,6 +151,10 @@
                                                 @elseif($movement->reference instanceof \App\Models\PaymentRefund)
                                                     @can('payments.view')
                                                         <a href="{{ route('clinic.payments.show', [app()->getLocale(), $movement->reference->payment_id]) }}" class="small">(pembayaran)</a>
+                                                    @endcan
+                                                @elseif($movement->reference instanceof \App\Models\PharmacySale)
+                                                    @can('pharmacy.sales')
+                                                        <a href="{{ route('clinic.pharmacy.sales.show', [app()->getLocale(), $movement->reference_id]) }}" class="small">(penjualan farmasi)</a>
                                                     @endcan
                                                 @elseif($movement->reference instanceof \App\Models\Purchase)
                                                     @can('purchases.manage')

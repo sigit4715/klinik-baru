@@ -882,7 +882,11 @@
                             'expiring' => $base()->whereDate('expired_date', '>=', today())->whereDate('expired_date', '<=', today()->addDays($days))->count(),
                         ];
                     }) : ['days' => 30, 'expired' => 0, 'expiring' => 0];
-                    $notifCount = $pendingPayments + $lowStockCount + $expiry['expired'] + $expiry['expiring'];
+                    // Doctor linked to this login: prescriptions corrected by the pharmacy, not yet seen
+                    $rxChangeQuery = \App\Models\PrescriptionChange::unreadFor(auth()->user());
+                    $rxChangeCount = auth()->user()?->doctor_id ? (clone $rxChangeQuery)->count() : 0;
+                    $rxChanges = $rxChangeCount ? $rxChangeQuery->with(['medicalRecord.patient', 'user'])->latest('id')->take(5)->get() : collect();
+                    $notifCount = $pendingPayments + $lowStockCount + $expiry['expired'] + $expiry['expiring'] + $rxChangeCount;
                     $medicineLink = auth()->user()?->can('pharmacy.dashboard')
                         ? route('clinic.pharmacy.dashboard', app()->getLocale())
                         : route('clinic.medicines.low-stock', app()->getLocale());
@@ -932,6 +936,17 @@
                                 </li>
                             @endif
 
+                            {{-- Resep diubah farmasi (untuk dokter pemeriksa) --}}
+                            @foreach($rxChanges as $rxChange)
+                                <li class="nav-notification__single nav-notification__single--unread d-flex flex-wrap">
+                                    <div class="nav-notification__type nav-notification__type--info"><i class="uil uil-capsule fs-5"></i></div>
+                                    <div class="nav-notification__details">
+                                        <p><a href="{{ route('clinic.medical-records.show', [app()->getLocale(), $rxChange->medical_record_id]) }}" class="subject stretched-link">Resep diubah farmasi</a></p>
+                                        <p><span class="time-posted">{{ $rxChange->medicalRecord?->patient?->name }} · {{ \Illuminate\Support\Str::limit($rxChange->reason, 40) }}</span></p>
+                                    </div>
+                                </li>
+                            @endforeach
+
                             {{-- Obat kedaluwarsa / hampir kedaluwarsa --}}
                             @if($expiry['expired'] > 0)
                                 <li class="nav-notification__single nav-notification__single--unread d-flex flex-wrap">
@@ -972,7 +987,7 @@
                                     </div>
                                 </li>
                             @empty
-                                @if($pendingPayments == 0 && $expiry['expired'] + $expiry['expiring'] == 0)
+                                @if($pendingPayments == 0 && $expiry['expired'] + $expiry['expiring'] + $rxChangeCount == 0)
                                     <li class="text-center py-3 text-muted">
                                         <i class="uil uil-check-circle fs-4 text-success"></i>
                                         <p class="mb-0">Semua aman! Tidak ada notifikasi</p>

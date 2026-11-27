@@ -9,7 +9,11 @@
     $rp = fn ($v) => 'Rp ' . number_format((float) $v, 0, ',', '.');
     $thermal = $paper !== 'a4';
     $patient = $payment->appointment?->patient ?? $payment->patient;
-    $doctorName = $payment->appointment?->doctor?->name;
+    $sale = $payment->pharmacySale;
+    // Pharmacy sales: buyer instead of a registered patient, prescribing doctor of a resep luar
+    $customerName = $payment->customerName();
+    $doctorName = $payment->appointment?->doctor?->name ?? $sale?->prescriber_name;
+    $fmtQty = fn ($v) => \App\Support\Qty::format($v ?? 1);
     $statusLabel = ['paid' => 'LUNAS', 'pending' => 'BELUM LUNAS', 'cancelled' => 'DIBATALKAN', 'refunded' => 'REFUND'][$payment->status] ?? strtoupper($payment->status);
     $typeLabel = fn ($t) => ['medicine' => 'Obat', 'service' => 'Layanan', 'racikan' => 'Racikan'][$t] ?? '';
     $url = fn (array $q) => request()->url() . '?' . http_build_query(array_merge(['paper' => $paper, 'items' => $showItems ? 1 : 0], $q));
@@ -75,8 +79,9 @@
             <div class="row"><span>Tanggal</span><span>{{ $payment->created_at->format('d/m/Y H:i') }}</span></div>
             <div class="row"><span>Kasir</span><span>{{ $payment->cashier?->name ?? '-' }}</span></div>
             <div class="divider"></div>
-            <div class="row"><span>No. RM</span><span>{{ $patient?->no_rm }}</span></div>
-            <div class="row"><span>Pasien</span><span>{{ $patient?->name }}</span></div>
+            @if($patient)<div class="row"><span>No. RM</span><span>{{ $patient->no_rm }}</span></div>@endif
+            @if($sale)<div class="row"><span>Jenis</span><span>{{ $sale->typeLabel() }}</span></div>@endif
+            <div class="row"><span>{{ $sale?->type === 'generic' ? 'Pembeli' : 'Pasien' }}</span><span>{{ $customerName }}</span></div>
             @if($showDoctor && $doctorName)
                 <div class="row"><span>Dokter</span><span>{{ $doctorName }}</span></div>
             @endif
@@ -86,7 +91,7 @@
                 @foreach($items as $item)
                     <div class="bold">{{ $item['name'] ?? 'Item' }}</div>
                     <div class="row">
-                        <span>{{ $item['qty'] ?? 1 }} x {{ $rp($item['price'] ?? 0) }}</span>
+                        <span>{{ $fmtQty($item['qty'] ?? 1) }} {{ $item['unit'] ?? '' }} x {{ $rp($item['price'] ?? 0) }}</span>
                         <span>{{ $rp($item['subtotal'] ?? (($item['qty'] ?? 1) * ($item['price'] ?? 0))) }}</span>
                     </div>
                 @endforeach
@@ -138,8 +143,9 @@
                 <tr>
                     <td style="vertical-align: top; width: 50%;">
                         <div class="muted">Ditagihkan kepada</div>
-                        <div class="bold">{{ $patient?->name }}</div>
-                        <div>No. RM {{ $patient?->no_rm }}</div>
+                        <div class="bold">{{ $customerName }}</div>
+                        @if($patient)<div>No. RM {{ $patient->no_rm }}</div>@elseif($sale)<div>{{ $sale->typeLabel() }}</div>@endif
+                        @if($sale?->buyer_phone)<div>{{ $sale->buyer_phone }}</div>@endif
                         @if($patient?->phone)<div>{{ $patient->phone }}</div>@endif
                     </td>
                     <td class="right" style="vertical-align: top;">
@@ -161,7 +167,7 @@
                             <tr>
                                 <td>{{ $item['name'] ?? 'Item' }}</td>
                                 <td>{{ $typeLabel($item['type'] ?? '') }}</td>
-                                <td class="right">{{ $item['qty'] ?? 1 }}</td>
+                                <td class="right">{{ $fmtQty($item['qty'] ?? 1) }} {{ $item['unit'] ?? '' }}</td>
                                 <td class="right">{{ $rp($item['price'] ?? 0) }}</td>
                                 <td class="right">{{ $rp($item['subtotal'] ?? (($item['qty'] ?? 1) * ($item['price'] ?? 0))) }}</td>
                             </tr>
